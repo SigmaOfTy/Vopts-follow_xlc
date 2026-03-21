@@ -8,13 +8,20 @@ class PartialProductGen(dw: Int) extends Module {
 
   val totalWidth = 2 * dw
 
-  val multiplicand    = IO(Input(UInt(dw.W)))
-  val multiplier      = IO(Input(UInt(dw.W)))
+  val multiplicand        = IO(Input(UInt(dw.W)))
+  val multiplier          = IO(Input(UInt(dw.W)))
+  val multiplicandSigned  = IO(Input(Bool()))
+  val multiplierSigned    = IO(Input(Bool()))
   // Output width is 2 * dw to accommodate full alignment
   val partialProducts = IO(Output(Vec((dw + 1) / 2, UInt(totalWidth.W))))
 
-  val multiplier_ext = Cat(0.U(2.W), multiplier, 0.U(1.W))
+  val multiplierSign = Mux(multiplierSigned, multiplier(dw - 1), 0.U(1.W))
+  val multiplier_ext = Cat(Fill(2, multiplierSign), multiplier, 0.U(1.W))
   val boothEncoders  = Seq.fill((dw + 1) / 2)(Module(new BoothRadix4()))
+
+  val mSign                 = Mux(multiplicandSigned, multiplicand(dw - 1), 0.U(1.W))
+  val multiplicandExt       = Cat(Fill(2, mSign), multiplicand)
+  val multiplicandExtShift1 = Cat(Fill(1, mSign), multiplicand, 0.U(1.W))
 
   for (i <- 0 until (dw + 1) / 2) {
     val boothBits = if (i == 0) multiplier_ext(2, 0) else multiplier_ext(i * 2 + 2, i * 2)
@@ -29,10 +36,10 @@ class PartialProductGen(dw: Int) extends Module {
       ppRaw := 0.U
     }.elsewhen(boothEncoders(i).one && !boothEncoders(i).two) {
       // +/- 1 * M
-      ppRaw := Mux(boothEncoders(i).neg, (~Cat(0.U(2.W), multiplicand)).asUInt + 1.U, Cat(0.U(2.W), multiplicand))
+      ppRaw := Mux(boothEncoders(i).neg, (~multiplicandExt).asUInt + 1.U, multiplicandExt)
     }.elsewhen(boothEncoders(i).two && !boothEncoders(i).one) {
       // +/- 2 * M (Shift left by 1)
-      ppRaw := Mux(boothEncoders(i).neg, (~Cat(0.U(1.W), multiplicand, 0.U(1.W))).asUInt + 1.U, Cat(0.U(1.W), multiplicand, 0.U(1.W)))
+      ppRaw := Mux(boothEncoders(i).neg, (~multiplicandExtShift1).asUInt + 1.U, multiplicandExtShift1)
     }.otherwise {
       ppRaw := 0.U
     }
